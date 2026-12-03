@@ -1,0 +1,53 @@
+{
+  "name": "@gamesync/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "GameSync Windows desktop shell",
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "dev": "npm run build && cross-env GAMESYNC_DEV=1 electron .",
+    "start": "npm run build && electron .",
+    "package": "npm run build && node ../../scripts/copy-ui.mjs && electron-builder --win nsis"
+  },
+  "dependencies": {
+    "@gamesync/protocol": "*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.5",
+    "cross-env": "^7.0.3",
+    "electron": "^33.3.1",
+    "electron-builder": "^25.1.8",
+    "typescript": "^5.7.3"
+  },
+  "build": {
+    "appId": "ru.gamesync.windows",
+    "productName": "GameSync",
+    "directories": {
+      "output": "../../release"
+    },
+    "files": [
+      "dist/**",
+      "ui-dist/**",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "../../sidecar/dist",
+        "to": "sidecar",
+        "filter": ["**/*"]
+      }
+    ],
+    "win": {
+      "target": ["nsis"],
+      "artifactName": "GameSync-Windows-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    }
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://gamesync.local/schema/manifest-v2.json",
+  "title": "GameSync manifest v2",
+  "type": "object",
+  "required": ["version", "game", "created", "files"],
+  "properties": {
+    "version": { "const": 2 },
+    "game": { "type": "string", "minLength": 1 },
+    "created": { "type": "string", "format": "date-time" },
+    "device": { "type": "string" },
+    "appid": { "type": "integer" },
+    "platform": { "type": "string", "enum": ["windows", "linux", "steamdeck"] },
+    "files": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["sha256", "size"],
+        "properties": {
+          "sha256": { "type": "string", "pattern": "^[a-fA-F0-9]{64}$" },
+          "size": { "type": "integer", "minimum": 0 }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": true
+}
