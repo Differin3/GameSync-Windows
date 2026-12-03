@@ -592,45 +592,81 @@ export default function App() {
         {page === "settings" && (
           <section className="grid">
             <article className="card wide">
-              <h2>WebDAV</h2>
+              <div className="card-head">
+                <h2>Хранилище</h2>
+                <span className="pill">WebDAV</span>
+              </div>
               <p className="muted">
-                Для Облака Mail.ru: URL <span className="mono">https://webdav.cloud.mail.ru/</span>,
-                логин — полный адрес, пароль — пароль приложения.
+                Облако Mail.ru: логин — полный адрес почты, пароль —{" "}
+                <b>пароль приложения</b> (не основной пароль). Для Яндекс Диска нужна подписка
+                Яндекс 360.
               </p>
-              <div className="form column">
-                <input
-                  className="input"
-                  placeholder="https://webdav.cloud.mail.ru/"
-                  value={storage.url}
-                  onChange={(e) => setStorage({ ...storage, url: e.target.value })}
-                />
-                <input
-                  className="input"
-                  placeholder="Логин (email)"
-                  value={storage.username}
-                  onChange={(e) => setStorage({ ...storage, username: e.target.value })}
-                />
-                <input
-                  className="input"
-                  type="password"
-                  placeholder="Пароль приложения"
-                  value={storage.password}
-                  onChange={(e) => setStorage({ ...storage, password: e.target.value })}
-                />
-                <div className="row-actions">
-                  <button className="primary" onClick={() => void saveStorage()} disabled={storageBusy}>
-                    Сохранить
-                  </button>
-                  <button className="ghost" onClick={() => void testStorage()} disabled={storageBusy}>
-                    Проверить подключение
-                  </button>
-                </div>
+              <div className="field-grid">
+                <label className="field full">
+                  <span>URL WebDAV</span>
+                  <input
+                    className="input"
+                    placeholder="https://webdav.cloud.mail.ru/"
+                    value={storage.url}
+                    onChange={(e) => setStorage({ ...storage, url: e.target.value })}
+                  />
+                </label>
+                <label className="field">
+                  <span>Логин</span>
+                  <input
+                    className="input"
+                    placeholder="name@mail.ru"
+                    value={storage.username}
+                    onChange={(e) => setStorage({ ...storage, username: e.target.value })}
+                  />
+                </label>
+                <label className="field">
+                  <span>Пароль приложения</span>
+                  <input
+                    className="input"
+                    type="password"
+                    placeholder="••••••••"
+                    value={storage.password}
+                    onChange={(e) => setStorage({ ...storage, password: e.target.value })}
+                  />
+                </label>
+              </div>
+              <div className="row-actions">
+                <button className="primary" onClick={() => void saveStorage()} disabled={storageBusy}>
+                  Сохранить
+                </button>
+                <button className="ghost" onClick={() => void testStorage()} disabled={storageBusy}>
+                  {storageBusy ? "Проверка…" : "Проверить подключение"}
+                </button>
               </div>
               {storageMessage && <p className={storageMessage.ok ? "ok" : "error"}>{storageMessage.text}</p>}
             </article>
 
             <article className="card">
-              <h2>Ядро</h2>
+              <h2>Синхронизация</h2>
+              <div className="settings-col">
+                <label className="check">
+                  <input
+                    type="checkbox"
+                    checked={watchSettings.auto_sync}
+                    onChange={(e) => void toggleWatch("auto_sync", e.target.checked)}
+                  />
+                  Сохранять после выхода из игры
+                </label>
+                <label className="check">
+                  <input
+                    type="checkbox"
+                    checked={watchSettings.pull_on_launch}
+                    onChange={(e) => void toggleWatch("pull_on_launch", e.target.checked)}
+                  />
+                  Загружать облачные сейвы перед запуском
+                </label>
+              </div>
+              <p className="muted">Хранится до 10 версий, старые удаляются автоматически.</p>
+            </article>
+
+            <article className="card">
+              <h2>О приложении</h2>
               <dl className="meta">
                 <dt>Версия</dt>
                 <dd>{info?.version || "—"}</dd>
@@ -640,19 +676,9 @@ export default function App() {
                 <dd>{info?.python || "—"}</dd>
                 <dt>Конфиг</dt>
                 <dd className="mono">{info?.config_dir || "%APPDATA%\\GameSync"}</dd>
+                <dt>Облако</dt>
+                <dd className="mono">GameSync/&lt;Игра&gt;.tar.gz</dd>
               </dl>
-            </article>
-
-            <article className="card">
-              <h2>Статус M1</h2>
-              <ul className="checklist">
-                <li className="done">WebDAV и тест подключения</li>
-                <li className="done">Архив + манифест v2</li>
-                <li className="done">Загрузка последней и версионной копии</li>
-                <li className="done">Локальная история бэкапов</li>
-                <li>Поиск игр Steam и путей</li>
-                <li>Восстановление из UI</li>
-              </ul>
             </article>
           </section>
         )}

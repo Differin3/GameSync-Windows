@@ -311,3 +311,48 @@ body {
 .page-header h1 { font-size: 26px; }
 .content { padding: 28px 32px 40px; }
 .grid { gap: 14px; }
+
+/* Settings: поля не должны растягиваться по высоте */
+.input { height: 42px; }
+.form.column { flex-direction: column; align-items: stretch; max-width: 620px; }
+.form.column .input { flex: 0 0 auto; width: 100%; }
+
+.field-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  max-width: 760px;
+  margin-top: 14px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  font-size: 11px;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+  color: #8b949e;
+}
+
+.field.full { grid-column: 1 / -1; }
+.field .input { width: 100%; }
+
+@media (max-width: 760px) {
+  .field-grid { grid-template-columns: 1fr; }
+}
+
+.pill {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(26, 159, 255, 0.14);
+  color: #66c0f4;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.4px;
+}
+
+.settings-col { display: flex; flex-direction: column; gap: 12px; margin: 12px 0; }
+
+.field .input { flex: 0 0 auto; height: 42px; }
