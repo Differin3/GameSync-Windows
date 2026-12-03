@@ -20,3 +20,5 @@ sidecar/*.spec.bak
 .DS_Store
 Thumbs.db
 apps/desktop/ui-dist/
+*_out.txt
+_debug_*
