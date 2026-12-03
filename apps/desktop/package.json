@@ -3,6 +3,11 @@
   "version": "0.1.0",
   "private": true,
   "description": "GameSync Windows desktop shell",
+  "author": "Differin3",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Differin3/GameSync-Windows.git"
+  },
   "main": "dist/main.js",
   "scripts": {
     "build": "tsc -p tsconfig.json",
@@ -17,13 +22,14 @@
   "devDependencies": {
     "@types/node": "^22.10.5",
     "cross-env": "^7.0.3",
-    "electron": "^33.3.1",
+    "electron": "33.4.11",
     "electron-builder": "^25.1.8",
     "typescript": "^5.7.3"
   },
   "build": {
     "appId": "ru.gamesync.windows",
     "productName": "GameSync",
+    "electronVersion": "33.4.11",
     "directories": {
       "output": "../../release"
     },
