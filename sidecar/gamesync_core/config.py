@@ -23,6 +23,7 @@ CONFIG_DIR = _base_dir() / "GameSync"
 STORAGE_FILE = CONFIG_DIR / "storage.json"
 BACKUPS_FILE = CONFIG_DIR / "backups.json"
 SETTINGS_FILE = CONFIG_DIR / "settings.json"
+GAMES_FILE = CONFIG_DIR / "games.json"
 
 DEFAULT_STORAGE: Dict[str, Any] = {
     "provider": "webdav",
@@ -34,6 +35,8 @@ DEFAULT_STORAGE: Dict[str, Any] = {
 
 DEFAULT_SETTINGS: Dict[str, Any] = {
     "max_backup_versions": 10,
+    "auto_sync": False,
+    "pull_on_launch": False,
 }
 
 
@@ -82,3 +85,17 @@ def save_settings(**updates: Any) -> Dict[str, Any]:
     data.update(updates)
     _save_json(SETTINGS_FILE, data)
     return data
+
+
+def load_games_config() -> Dict[str, Any]:
+    return _load_json(GAMES_FILE, {})
+
+
+def save_game_config(appid: int, **updates: Any) -> Dict[str, Any]:
+    data = load_games_config()
+    key = str(appid)
+    game = dict(data.get(key) or {})
+    game.update(updates)
+    data[key] = game
+    _save_json(GAMES_FILE, data)
+    return game

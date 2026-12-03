@@ -6,6 +6,8 @@ interface RpcResponse {
   id?: number;
   result?: unknown;
   error?: string;
+  event?: string;
+  payload?: unknown;
 }
 
 interface PendingCall {
@@ -23,6 +25,12 @@ export class SidecarClient {
   private buffer = "";
   private nextId = 1;
   private pending = new Map<number, PendingCall>();
+  private listeners = new Set<(event: unknown) => void>();
+
+  onEvent(listener: (event: unknown) => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
 
   async start(): Promise<void> {
     if (this.child) return;
@@ -86,6 +94,16 @@ export class SidecarClient {
       if (!trimmed) continue;
       try {
         const message = JSON.parse(trimmed) as RpcResponse;
+        if (message.event) {
+          for (const listener of this.listeners) {
+            try {
+              listener({ event: message.event, payload: message.payload });
+            } catch (error) {
+              console.error("[sidecar] event listener failed", error);
+            }
+          }
+          continue;
+        }
         if (typeof message.id !== "number") continue;
         const pending = this.pending.get(message.id);
         if (!pending) continue;

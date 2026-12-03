@@ -57,6 +57,11 @@ ipcMain.handle("app:info", () => ({
 
 app.whenReady().then(() => {
   createWindow();
+  sidecar.onEvent((event) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send("sidecar:event", event);
+    }
+  });
   sidecar.start().catch((error) => {
     console.error("[sidecar] failed to start:", error);
   });

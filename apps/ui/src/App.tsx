@@ -16,6 +16,19 @@ interface GameSummary {
   paths?: string[];
 }
 
+interface SteamGame {
+  appid: number;
+  name: string;
+  cloud_name: string;
+  install_dir: string;
+  save_paths: string[];
+}
+
+interface WatchSettings {
+  auto_sync: boolean;
+  pull_on_launch: boolean;
+}
+
 interface StorageForm {
   url: string;
   username: string;
@@ -61,6 +74,12 @@ export default function App() {
   const [syncBusy, setSyncBusy] = useState(false);
   const [syncMessage, setSyncMessage] = useState<{ ok: boolean; text: string } | null>(null);
 
+  const [steamGames, setSteamGames] = useState<SteamGame[]>([]);
+  const [steamFound, setSteamFound] = useState<boolean | null>(null);
+  const [steamBusy, setSteamBusy] = useState(false);
+  const [watchSettings, setWatchSettings] = useState<WatchSettings>({ auto_sync: false, pull_on_launch: false });
+  const [toast, setToast] = useState<string | null>(null);
+
   const checkCore = async () => {
     setStatus("checking");
     setError(null);
@@ -96,10 +115,96 @@ export default function App() {
     }
   };
 
+  const loadSteam = async () => {
+    setSteamBusy(true);
+    try {
+      const data = await call<{ games: SteamGame[]; steam_found: boolean }>("steam_games");
+      setSteamGames(data.games || []);
+      setSteamFound(Boolean(data.steam_found));
+    } catch (e) {
+      setSyncMessage({ ok: false, text: e instanceof Error ? e.message : String(e) });
+    } finally {
+      setSteamBusy(false);
+    }
+  };
+
+  const loadWatchSettings = async () => {
+    try {
+      const data = await call<{ settings: WatchSettings }>("settings_get");
+      setWatchSettings({
+        auto_sync: Boolean(data.settings.auto_sync),
+        pull_on_launch: Boolean(data.settings.pull_on_launch),
+      });
+    } catch {
+      /* ядро ещё стартует */
+    }
+  };
+
+  const toggleWatch = async (key: keyof WatchSettings, value: boolean) => {
+    setWatchSettings((prev) => ({ ...prev, [key]: value }));
+    try {
+      await call("settings_set", { [key]: value });
+    } catch (e) {
+      setToast(e instanceof Error ? e.message : String(e));
+      await loadWatchSettings();
+    }
+  };
+
+  const syncSteamGame = async (game: SteamGame) => {
+    setSyncBusy(true);
+    setSyncMessage(null);
+    try {
+      const result = await call<{ success: boolean; error?: string; size?: number; sha256?: string }>("sync_game", {
+        game: game.cloud_name || game.name,
+        paths: game.save_paths,
+      });
+      if (result.success) {
+        setSyncMessage({
+          ok: true,
+          text: `${game.name}: загружено ${formatBytes(result.size)} · SHA256 ${result.sha256?.slice(0, 12)}…`,
+        });
+        await loadGames();
+      } else {
+        setSyncMessage({ ok: false, text: `${game.name}: ${result.error || "ошибка синхронизации"}` });
+      }
+    } catch (e) {
+      setSyncMessage({ ok: false, text: e instanceof Error ? e.message : String(e) });
+    } finally {
+      setSyncBusy(false);
+    }
+  };
+
   useEffect(() => {
     void checkCore();
     void loadStorage();
     void loadGames();
+    void loadSteam();
+    void loadWatchSettings();
+  }, []);
+
+  useEffect(() => {
+    if (!window.gamesync?.onEvent) return;
+    return window.gamesync.onEvent((raw: unknown) => {
+      const event = raw as { event?: string; payload?: Record<string, unknown> } | null;
+      const payload = event?.payload || {};
+      const game = String(payload.game || "игра");
+      if (event?.event === "auto_sync_done") {
+        setToast(
+          payload.success
+            ? `Сохранено после выхода: ${game}`
+            : `Ошибка автосинхронизации ${game}: ${payload.error || "неизвестно"}`
+        );
+        void loadGames();
+      } else if (event?.event === "pull_done") {
+        setToast(
+          payload.success
+            ? `Загружено перед запуском: ${game} (${payload.files || 0} файлов)`
+            : `Pull пропущен/не удался: ${game} — ${payload.error || "нет бэкапа"}`
+        );
+      } else if (event?.event === "pull_started" || event?.event === "auto_sync_started") {
+        setToast(`${event.event === "pull_started" ? "Загрузка" : "Сохранение"}: ${game}…`);
+      }
+    });
   }, []);
 
   const saveStorage = async () => {
@@ -214,9 +319,67 @@ export default function App() {
         </header>
 
         {error && <p className="error">{error}</p>}
+        {toast && <div className="toast">{toast}</div>}
 
         {page === "games" && (
           <section className="grid">
+            <article className="card wide">
+              <div className="card-head">
+                <h2>Steam</h2>
+                <button className="ghost" onClick={() => void loadSteam()} disabled={steamBusy}>
+                  {steamBusy ? "Поиск…" : "Найти игры"}
+                </button>
+              </div>
+
+              <div className="form">
+                <label className="check">
+                  <input
+                    type="checkbox"
+                    checked={watchSettings.auto_sync}
+                    onChange={(e) => void toggleWatch("auto_sync", e.target.checked)}
+                  />
+                  Сохранять после выхода
+                </label>
+                <label className="check">
+                  <input
+                    type="checkbox"
+                    checked={watchSettings.pull_on_launch}
+                    onChange={(e) => void toggleWatch("pull_on_launch", e.target.checked)}
+                  />
+                  Загружать перед запуском
+                </label>
+              </div>
+
+              {steamFound === false && (
+                <p className="muted">Steam не найден. Укажите игру и путь вручную ниже.</p>
+              )}
+              {steamGames.length > 0 && (
+                <div className="list">
+                  {steamGames.map((game) => (
+                    <div className="list-row" key={game.appid}>
+                      <div>
+                        <div className="list-title">
+                          {game.name} <span className="muted">· appid {game.appid}</span>
+                        </div>
+                        <div className="muted">
+                          {game.save_paths.length > 0
+                            ? game.save_paths.join(" · ")
+                            : "пути сохранений не найдены — добавьте вручную"}
+                        </div>
+                      </div>
+                      <button
+                        className="ghost"
+                        onClick={() => void syncSteamGame(game)}
+                        disabled={syncBusy || game.save_paths.length === 0}
+                      >
+                        Синхронизировать
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </article>
+
             <article className="card wide">
               <h2>Синхронизировать игру вручную</h2>
               <p className="muted">

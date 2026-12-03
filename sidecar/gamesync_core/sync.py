@@ -153,9 +153,10 @@ def restore_latest(game: str, targets: Dict[str, str], provider=None) -> Dict[st
 
         rewritten = dict(manifest)
         rewritten_paths = []
+        fallback = next(iter(targets.values())) if len(targets) == 1 else None
         for item in manifest.get("paths") or []:
             root = str(item.get("root") or "")
-            destination = targets.get(root)
+            destination = targets.get(root) or fallback
             if not destination:
                 return {
                     "success": False,
