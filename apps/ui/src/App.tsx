@@ -99,6 +99,10 @@ export default function App() {
   const [versions, setVersions] = useState<VersionEntry[]>([]);
   const [versionBusy, setVersionBusy] = useState<string | null>(null);
 
+  const [editAppid, setEditAppid] = useState<number | null>(null);
+  const [editCloudName, setEditCloudName] = useState("");
+  const [editPathsText, setEditPathsText] = useState("");
+
   const checkCore = async () => {
     setStatus("checking");
     setError(null);
@@ -168,6 +172,32 @@ export default function App() {
       setSyncMessage({ ok: false, text: e instanceof Error ? e.message : String(e) });
     } finally {
       setSyncBusy(false);
+    }
+  };
+
+  const startEditGame = (game: SteamGame) => {
+    setEditAppid(game.appid);
+    setEditCloudName(game.cloud_name || game.name);
+    setEditPathsText((game.save_paths || []).join("\n"));
+  };
+
+  const saveGamePaths = async () => {
+    if (!editAppid) return;
+    const paths = editPathsText
+      .split(/\r?\n|;/)
+      .map((item) => item.trim())
+      .filter(Boolean);
+    try {
+      await call("game_set_paths", {
+        appid: editAppid,
+        paths,
+        cloud_name: editCloudName.trim() || undefined,
+      });
+      setEditAppid(null);
+      setToast("Пути сохранены");
+      await loadSteam();
+    } catch (e) {
+      setToast(e instanceof Error ? e.message : String(e));
     }
   };
 
@@ -457,24 +487,61 @@ export default function App() {
               {steamGames.length > 0 && (
                 <div className="list scroll-list">
                   {steamGames.map((game) => (
-                    <div className="list-row" key={game.appid}>
-                      <div>
-                        <div className="list-title">
-                          {game.name} <span className="muted">· appid {game.appid}</span>
+                    <div className="row-stack" key={game.appid}>
+                      <div className="list-row">
+                        <div>
+                          <div className="list-title">
+                            {game.name} <span className="muted">· appid {game.appid}</span>
+                          </div>
+                          <div className="muted path-preview" title={game.save_paths.join("\n")}>
+                            {game.save_paths.length > 0
+                              ? `${game.save_paths[0]}${game.save_paths.length > 1 ? ` · ещё ${game.save_paths.length - 1}` : ""}`
+                              : "пути сохранений не найдены — добавьте вручную"}
+                          </div>
                         </div>
-                        <div className="muted path-preview" title={game.save_paths.join("\n")}>
-                          {game.save_paths.length > 0
-                            ? `${game.save_paths[0]}${game.save_paths.length > 1 ? ` · ещё ${game.save_paths.length - 1}` : ""}`
-                            : "пути сохранений не найдены — добавьте вручную"}
+                        <div className="row-actions">
+                          <button className="ghost" onClick={() => startEditGame(game)}>
+                            Настроить
+                          </button>
+                          <button
+                            className="ghost"
+                            onClick={() => void syncSteamGame(game)}
+                            disabled={syncBusy || game.save_paths.length === 0}
+                          >
+                            Синхронизировать
+                          </button>
                         </div>
                       </div>
-                      <button
-                        className="ghost"
-                        onClick={() => void syncSteamGame(game)}
-                        disabled={syncBusy || game.save_paths.length === 0}
-                      >
-                        Синхронизировать
-                      </button>
+
+                      {editAppid === game.appid && (
+                        <div className="editor">
+                          <label className="field">
+                            <span>Имя в облаке</span>
+                            <input
+                              className="input"
+                              value={editCloudName}
+                              onChange={(e) => setEditCloudName(e.target.value)}
+                            />
+                          </label>
+                          <label className="field">
+                            <span>Пути сохранений — по одному в строке</span>
+                            <textarea
+                              className="input textarea"
+                              value={editPathsText}
+                              onChange={(e) => setEditPathsText(e.target.value)}
+                              rows={3}
+                            />
+                          </label>
+                          <div className="row-actions">
+                            <button className="primary" onClick={() => void saveGamePaths()}>
+                              Сохранить
+                            </button>
+                            <button className="ghost" onClick={() => setEditAppid(null)}>
+                              Отмена
+                            </button>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>
