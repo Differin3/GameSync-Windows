@@ -32,9 +32,10 @@ CACHE_TTL = 30.0
 
 
 def _send(payload: Dict[str, Any]) -> None:
+    data = (json.dumps(payload, ensure_ascii=False) + "\n").encode("utf-8")
     with _emit_lock:
-        sys.stdout.write(json.dumps(payload, ensure_ascii=False) + "\n")
-        sys.stdout.flush()
+        sys.stdout.buffer.write(data)
+        sys.stdout.buffer.flush()
 
 
 def emit(event: str, payload: Dict[str, Any]) -> None:
@@ -258,8 +259,8 @@ def dispatch(method: str, params: Dict[str, Any]) -> Any:
 
 def serve() -> None:
     ensure_watcher()
-    for line in sys.stdin:
-        line = line.strip()
+    for raw in sys.stdin.buffer:
+        line = raw.decode("utf-8", errors="replace").strip()
         if not line:
             continue
         request_id: Any = None
