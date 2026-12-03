@@ -26,6 +26,17 @@ interface SteamGame {
 interface WatchSettings {
   auto_sync: boolean;
   pull_on_launch: boolean;
+  scan_nonsteam: boolean;
+  max_backup_versions: number;
+  default_save_paths: string[];
+}
+
+interface NonSteamGame {
+  source: string;
+  name: string;
+  exe: string;
+  install_dir: string;
+  save_paths: string[];
 }
 
 interface VersionEntry {
@@ -112,7 +123,16 @@ export default function App() {
   const [steamGames, setSteamGames] = useState<SteamGame[]>([]);
   const [steamFound, setSteamFound] = useState<boolean | null>(null);
   const [steamBusy, setSteamBusy] = useState(false);
-  const [watchSettings, setWatchSettings] = useState<WatchSettings>({ auto_sync: false, pull_on_launch: false });
+  const [watchSettings, setWatchSettings] = useState<WatchSettings>({
+    auto_sync: false,
+    pull_on_launch: false,
+    scan_nonsteam: true,
+    max_backup_versions: 10,
+    default_save_paths: [],
+  });
+  const [nonsteamGames, setNonsteamGames] = useState<NonSteamGame[]>([]);
+  const [newDefaultPath, setNewDefaultPath] = useState("");
+  const [maxVersionsInput, setMaxVersionsInput] = useState("10");
   const [toast, setToast] = useState<string | null>(null);
   const [cloudGames, setCloudGames] = useState<CloudGame[]>([]);
   const [cloudLoading, setCloudLoading] = useState(false);
@@ -197,6 +217,51 @@ export default function App() {
     } catch {
       /* ядро стартует */
     }
+  };
+
+  const loadNonSteam = async () => {
+    try {
+      const data = await call<{ success: boolean; games: NonSteamGame[]; disabled?: boolean }>("nonsteam_scan");
+      setNonsteamGames(data.games || []);
+    } catch (e) {
+      setToast(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const addNonSteamGame = async (game: NonSteamGame) => {
+    try {
+      await call("manual_save", {
+        name: game.name,
+        cloud_name: game.name,
+        paths: game.save_paths,
+      });
+      await loadManualGames();
+      setToast(`Добавлено: ${game.name}`);
+    } catch (e) {
+      setToast(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const saveMaxVersions = async () => {
+    const value = Math.max(1, Math.min(100, Number(maxVersionsInput) || 10));
+    setMaxVersionsInput(String(value));
+    await call("settings_set", { max_backup_versions: value });
+    await loadWatchSettings();
+  };
+
+  const addDefaultPath = async () => {
+    const path = newDefaultPath.trim();
+    if (!path) return;
+    const paths = [...watchSettings.default_save_paths, path];
+    await call("settings_set", { default_save_paths: paths });
+    setNewDefaultPath("");
+    await loadWatchSettings();
+  };
+
+  const removeDefaultPath = async (path: string) => {
+    const paths = watchSettings.default_save_paths.filter((item) => item !== path);
+    await call("settings_set", { default_save_paths: paths });
+    await loadWatchSettings();
   };
 
   const loadStorageStatus = async (force = false) => {
@@ -336,7 +401,13 @@ export default function App() {
       setWatchSettings({
         auto_sync: Boolean(data.settings.auto_sync),
         pull_on_launch: Boolean(data.settings.pull_on_launch),
+        scan_nonsteam: data.settings.scan_nonsteam !== false,
+        max_backup_versions: Number(data.settings.max_backup_versions || 10),
+        default_save_paths: Array.isArray(data.settings.default_save_paths)
+          ? data.settings.default_save_paths
+          : [],
       });
+      setMaxVersionsInput(String(data.settings.max_backup_versions || 10));
     } catch {
       /* ядро ещё стартует */
     }
@@ -346,6 +417,7 @@ export default function App() {
     setWatchSettings((prev) => ({ ...prev, [key]: value }));
     try {
       await call("settings_set", { [key]: value });
+      if (key === "scan_nonsteam") await loadNonSteam();
     } catch (e) {
       setToast(e instanceof Error ? e.message : String(e));
       await loadWatchSettings();
@@ -421,6 +493,7 @@ export default function App() {
     void loadWatchSettings();
     void loadCloudGames();
     void loadManualGames();
+    void loadNonSteam();
     void loadStorageStatus();
     if (window.gamesync) {
       window.gamesync
@@ -758,6 +831,37 @@ export default function App() {
                 Добавьте игру вручную: название, пути сохранений и имя в облаке. После этого она
                 появится в списке и будет доступна для синхронизации.
               </p>
+
+              <div className="section-sub">Найдено автоматически</div>
+              {nonsteamGames.length === 0 ? (
+                <div className="row-actions">
+                  <p className="muted">Ничего не найдено или автопоиск выключен.</p>
+                  <button className="ghost" onClick={() => void loadNonSteam()}>
+                    Искать
+                  </button>
+                </div>
+              ) : (
+                <div className="list">
+                  {nonsteamGames.map((game) => (
+                    <div className="list-row" key={`${game.source}:${game.name}`}>
+                      <div>
+                        <div className="list-title">
+                          {game.name} <span className="muted">· {game.source}</span>
+                        </div>
+                        <div className="muted path-preview" title={game.save_paths.join("\n")}>
+                          {game.save_paths.length > 0
+                            ? game.save_paths.join(" · ")
+                            : "пути не найдены — добавьте вручную"}
+                        </div>
+                      </div>
+                      <button className="ghost" onClick={() => void addNonSteamGame(game)}>
+                        Добавить
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
               <div className="form column">
                 <input
                   className="input"
@@ -944,6 +1048,65 @@ export default function App() {
                 </button>
               </div>
               {storageMessage && <p className={storageMessage.ok ? "ok" : "error"}>{storageMessage.text}</p>}
+            </article>
+
+            <article className="card wide">
+              <h2>Автопоиск и пути</h2>
+              <div className="settings-col">
+                <label className="check">
+                  <input
+                    type="checkbox"
+                    checked={watchSettings.scan_nonsteam}
+                    onChange={(e) => void toggleWatch("scan_nonsteam", e.target.checked)}
+                  />
+                  Искать не-Steam игры (ярлыки Steam, Epic Games)
+                </label>
+              </div>
+
+              <div className="section-sub">Глобальные пути сохранений</div>
+              {watchSettings.default_save_paths.length === 0 ? (
+                <p className="muted">Не добавлены.</p>
+              ) : (
+                <div className="list">
+                  {watchSettings.default_save_paths.map((path) => (
+                    <div className="list-row" key={path}>
+                      <div className="muted mono path-preview">{path}</div>
+                      <button className="ghost" onClick={() => void removeDefaultPath(path)}>
+                        Удалить
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <div className="form">
+                <input
+                  className="input"
+                  placeholder="C:\\Games\\Saves"
+                  value={newDefaultPath}
+                  onChange={(e) => setNewDefaultPath(e.target.value)}
+                />
+                <button className="ghost" onClick={() => void addDefaultPath()}>
+                  Добавить путь
+                </button>
+              </div>
+
+              <div className="field">
+                <span>Максимум версий в облаке</span>
+                <div className="row-actions">
+                  <input
+                    className="input"
+                    type="number"
+                    min={1}
+                    max={100}
+                    value={maxVersionsInput}
+                    onChange={(e) => setMaxVersionsInput(e.target.value)}
+                    style={{ maxWidth: "120px" }}
+                  />
+                  <button className="ghost" onClick={() => void saveMaxVersions()}>
+                    Сохранить
+                  </button>
+                </div>
+              </div>
             </article>
 
             <article className="card">

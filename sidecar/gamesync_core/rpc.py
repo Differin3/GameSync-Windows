@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any, Dict, List
 
 from . import __version__
-from . import index, steam, storage, sync as sync_core, watcher
+from . import index, nonsteam, steam, storage, sync as sync_core, watcher
 from .config import (
     delete_manual_game,
     list_manual_games,
@@ -237,6 +237,15 @@ def dispatch(method: str, params: Dict[str, Any]) -> Any:
     if method == "cloud_games":
         return _cloud_games()
 
+    if method == "nonsteam_scan":
+        settings = load_settings()
+        if not settings.get("scan_nonsteam", True):
+            return {"success": True, "games": [], "disabled": True}
+        return {
+            "success": True,
+            "games": nonsteam.scan_nonsteam(settings.get("default_save_paths") or []),
+        }
+
     if method == "manual_games":
         return {"games": list_manual_games()}
 
@@ -257,11 +266,15 @@ def dispatch(method: str, params: Dict[str, Any]) -> Any:
 
     if method == "settings_set":
         updates: Dict[str, Any] = {}
-        for key in ("auto_sync", "pull_on_launch"):
+        for key in ("auto_sync", "pull_on_launch", "scan_nonsteam"):
             if key in params:
                 updates[key] = bool(params[key])
         if params.get("max_backup_versions") is not None:
             updates["max_backup_versions"] = max(1, min(100, int(params["max_backup_versions"])))
+        if params.get("default_save_paths") is not None:
+            updates["default_save_paths"] = [
+                str(item) for item in params["default_save_paths"] if item
+            ]
         settings = save_settings(**updates)
         watching = ensure_watcher()
         return {"success": True, "settings": settings, "watching": watching}

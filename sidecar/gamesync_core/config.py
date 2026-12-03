@@ -37,6 +37,8 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "max_backup_versions": 10,
     "auto_sync": False,
     "pull_on_launch": False,
+    "scan_nonsteam": True,
+    "default_save_paths": [],
 }
 
 
@@ -82,7 +84,14 @@ def load_settings() -> Dict[str, Any]:
 
 def save_settings(**updates: Any) -> Dict[str, Any]:
     data = load_settings()
-    data.update(updates)
+    if "default_save_paths" in updates:
+        paths = updates.get("default_save_paths") or []
+        data["default_save_paths"] = [p for p in paths if isinstance(p, str) and p.strip()]
+    if "scan_nonsteam" in updates:
+        data["scan_nonsteam"] = bool(updates["scan_nonsteam"])
+    data.update(
+        {key: value for key, value in updates.items() if key not in ("default_save_paths", "scan_nonsteam")}
+    )
     _save_json(SETTINGS_FILE, data)
     return data
 
