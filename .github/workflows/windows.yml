@@ -43,13 +43,13 @@ jobs:
           pyinstaller --clean --noconfirm gamesync-core.spec
           Pop-Location
 
-      - name: Package installer
-        run: npm run package -w @gamesync/desktop
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: "false"
-
-      - name: Upload artifact
+      # Установщик electron-builder собирается локально/на релизном раннере:
+      # app-builder-bin требует отдельной загрузки бинарника под Windows.
+      - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: GameSync-Windows
-          path: release/*.exe
+          name: GameSync-Windows-build
+          path: |
+            apps/ui/dist/**
+            apps/desktop/dist/**
+            sidecar/dist/**
