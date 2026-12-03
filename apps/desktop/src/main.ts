@@ -6,6 +6,7 @@ const sidecar = new SidecarClient();
 let mainWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let quitting = false;
+let hideHintShown = false;
 
 function assetPath(name: string): string {
   return app.isPackaged
@@ -59,6 +60,7 @@ function createWindow(): void {
     autoHideMenuBar: true,
     title: "GameSync",
     icon: assetPath("icon.png"),
+    show: false,
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,
@@ -72,10 +74,39 @@ function createWindow(): void {
     return { action: "deny" };
   });
 
+  mainWindow.once("ready-to-show", () => {
+    mainWindow?.show();
+  });
+
+  mainWindow.webContents.on("did-fail-load", (_event, code, description, url) => {
+    console.error("[window] failed to load", code, description, url);
+    const message = `UI не загрузился (${code}): ${description}`;
+    void mainWindow?.loadURL(
+      "data:text/html;charset=utf-8," +
+        encodeURIComponent(
+          `<body style="background:#0d1117;color:#e6edf3;font-family:Segoe UI,sans-serif;padding:40px">
+             <h2>GameSync</h2><p>${message}</p>
+             <p style="color:#8b949e">Попробуйте перезапустить приложение.</p>
+           </body>`
+        )
+    );
+  });
+
   mainWindow.on("close", (event) => {
     if (!quitting) {
       event.preventDefault();
       mainWindow?.hide();
+      if (!hideHintShown) {
+        hideHintShown = true;
+        try {
+          tray?.displayBalloon({
+            title: "GameSync",
+            content: "Свёрнуто в трей. Автосинхронизация продолжает работать.",
+          });
+        } catch {
+          /* трей может не поддерживать balloon */
+        }
+      }
     }
   });
 
