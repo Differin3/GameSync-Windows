@@ -5,8 +5,17 @@
 [![CI](https://img.shields.io/github/actions/workflow/status/Differin3/GameSync-Windows/windows.yml?label=CI)](https://github.com/Differin3/GameSync-Windows/actions)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-> Статус: **ранний каркас (0.1.0)**. Готовы приложение, протокол, sidecar и
-> документация; синхронизация и поиск игр — следующие этапы.
+> Статус: **M1 готов**. Работают: WebDAV, архивы `.tar.gz` с манифестом v2,
+> ручная синхронизация (последняя + версионная копия), локальная история и
+> восстановление. Следующий этап — поиск Steam-игр и автосинхронизация.
+
+### Что уже работает
+
+- тест и сохранение WebDAV-хранилища;
+- ручная синхронизация папки сохранений в `GameSync/<Игра>.tar.gz` + версия;
+- локальная история версий и SHA256;
+- восстановление последней версии с проверкой хешей;
+- live-проверка на локальном WebDAV-сервере: sync → list → restore.
 
 ## Идея
 
