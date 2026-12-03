@@ -118,6 +118,7 @@ export default function App() {
   const [cloudLoading, setCloudLoading] = useState(false);
   const [manualGames, setManualGames] = useState<ManualGame[]>([]);
   const [storageStatus, setStorageStatus] = useState<StorageStatus | null>(null);
+  const [autostart, setAutostart] = useState(false);
 
   const [selectedGame, setSelectedGame] = useState<string | null>(null);
   const [selectedPaths, setSelectedPaths] = useState<string[]>([]);
@@ -318,6 +319,17 @@ export default function App() {
     }
   };
 
+  const toggleAutostart = async (enabled: boolean) => {
+    setAutostart(enabled);
+    try {
+      const applied = await window.gamesync?.invoke<boolean>("app:set-login", enabled);
+      setAutostart(Boolean(applied));
+    } catch (e) {
+      setToast(e instanceof Error ? e.message : String(e));
+      setAutostart(!enabled);
+    }
+  };
+
   const loadWatchSettings = async () => {
     try {
       const data = await call<{ settings: WatchSettings }>("settings_get");
@@ -410,6 +422,12 @@ export default function App() {
     void loadCloudGames();
     void loadManualGames();
     void loadStorageStatus();
+    if (window.gamesync) {
+      window.gamesync
+        .invoke<boolean>("app:get-login")
+        .then((enabled) => setAutostart(Boolean(enabled)))
+        .catch(() => {});
+    }
     const timer = setInterval(() => void loadStorageStatus(true), 60_000);
     return () => clearInterval(timer);
   }, []);
@@ -965,6 +983,17 @@ export default function App() {
                 <dt>Облако</dt>
                 <dd className="mono">GameSync/&lt;Игра&gt;.tar.gz</dd>
               </dl>
+              <div className="settings-col">
+                <label className="check">
+                  <input
+                    type="checkbox"
+                    checked={autostart}
+                    onChange={(e) => void toggleAutostart(e.target.checked)}
+                  />
+                  Запускать при входе в Windows
+                </label>
+                <p className="muted">Закрытие окна сворачивает приложение в трей.</p>
+              </div>
             </article>
           </section>
         )}

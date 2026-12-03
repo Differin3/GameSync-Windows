@@ -1,9 +1,53 @@
-import { app, BrowserWindow, ipcMain, shell } from "electron";
+import { app, BrowserWindow, ipcMain, Menu, nativeImage, shell, Tray } from "electron";
 import path from "node:path";
 import { SidecarClient } from "./sidecar";
 
 const sidecar = new SidecarClient();
 let mainWindow: BrowserWindow | null = null;
+let tray: Tray | null = null;
+let quitting = false;
+
+function assetPath(name: string): string {
+  return app.isPackaged
+    ? path.join(app.getAppPath(), "assets", name)
+    : path.join(__dirname, "..", "assets", name);
+}
+
+function showWindow(): void {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    createWindow();
+    return;
+  }
+  mainWindow.show();
+  mainWindow.focus();
+}
+
+function createTray(): void {
+  if (tray) return;
+  const image = nativeImage.createFromPath(assetPath("icon.png"));
+  tray = new Tray(image.resize({ width: 16, height: 16 }));
+  tray.setToolTip("GameSync");
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      { label: "Открыть GameSync", click: showWindow },
+      {
+        label: "Свернуть в трей",
+        click: () => {
+          mainWindow?.hide();
+        },
+      },
+      { type: "separator" },
+      {
+        label: "Выход",
+        click: () => {
+          quitting = true;
+          app.quit();
+        },
+      },
+    ])
+  );
+  tray.on("double-click", showWindow);
+}
 
 function createWindow(): void {
   mainWindow = new BrowserWindow({
@@ -14,6 +58,7 @@ function createWindow(): void {
     backgroundColor: "#0d1117",
     autoHideMenuBar: true,
     title: "GameSync",
+    icon: assetPath("icon.png"),
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,
@@ -25,6 +70,13 @@ function createWindow(): void {
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     void shell.openExternal(url);
     return { action: "deny" };
+  });
+
+  mainWindow.on("close", (event) => {
+    if (!quitting) {
+      event.preventDefault();
+      mainWindow?.hide();
+    }
   });
 
   const dev = process.env.GAMESYNC_DEV === "1";
@@ -55,26 +107,43 @@ ipcMain.handle("app:info", () => ({
   resources: process.resourcesPath,
 }));
 
-app.whenReady().then(() => {
-  createWindow();
-  sidecar.onEvent((event) => {
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send("sidecar:event", event);
-    }
-  });
-  sidecar.start().catch((error) => {
-    console.error("[sidecar] failed to start:", error);
-  });
+ipcMain.handle("app:get-login", () => app.getLoginItemSettings().openAtLogin);
 
-  app.on("activate", () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+ipcMain.handle("app:set-login", (_event, enabled: unknown) => {
+  app.setLoginItemSettings({
+    openAtLogin: Boolean(enabled),
+    path: process.execPath,
   });
+  return app.getLoginItemSettings().openAtLogin;
 });
 
-app.on("window-all-closed", () => {
-  if (process.platform !== "darwin") app.quit();
-});
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) {
+  app.quit();
+} else {
+  app.on("second-instance", showWindow);
 
-app.on("before-quit", () => {
-  sidecar.stop();
-});
+  app.whenReady().then(() => {
+    createWindow();
+    createTray();
+    sidecar.onEvent((event) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send("sidecar:event", event);
+      }
+    });
+    sidecar.start().catch((error) => {
+      console.error("[sidecar] failed to start:", error);
+    });
+
+    app.on("activate", showWindow);
+  });
+
+  app.on("window-all-closed", () => {
+    // Приложение живёт в трее и продолжает автосинхронизацию.
+  });
+
+  app.on("before-quit", () => {
+    quitting = true;
+    sidecar.stop();
+  });
+}

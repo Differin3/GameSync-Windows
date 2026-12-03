@@ -21,6 +21,7 @@ New-Item -ItemType Directory -Force $out | Out-Null
 Copy-Item -Recurse (Join-Path $root "apps\desktop\dist") (Join-Path $stage "dist")
 Copy-Item -Recurse (Join-Path $root "apps\ui\dist") (Join-Path $stage "ui-dist")
 Copy-Item -Recurse (Join-Path $root "sidecar\dist") (Join-Path $stage "sidecar")
+Copy-Item -Recurse (Join-Path $root "apps\desktop\assets") (Join-Path $stage "assets")
 
 $electronDist = (Join-Path $root "node_modules\electron\dist").Replace("\", "/")
 $outJson = $out.Replace("\", "/")
@@ -37,11 +38,12 @@ $package = @{
     electronVersion = "33.4.11"
     electronDist = $electronDist
     directories = @{ output = $outJson }
-    files = @("dist/**", "ui-dist/**", "package.json")
+    files = @("dist/**", "ui-dist/**", "assets/**", "package.json")
     extraResources = @(@{ from = "sidecar"; to = "sidecar" })
     win = @{
       target = @("nsis")
       artifactName = "GameSync-Windows-Setup-`${version}.`${ext}"
+      icon = "assets/icon.ico"
       signAndEditExecutable = $false
     }
     nsis = @{
@@ -49,6 +51,8 @@ $package = @{
       allowToChangeInstallationDirectory = $true
       createDesktopShortcut = $true
       createStartMenuShortcut = $true
+      installerIcon = "assets/icon.ico"
+      uninstallerIcon = "assets/icon.ico"
     }
   }
 } | ConvertTo-Json -Depth 8
