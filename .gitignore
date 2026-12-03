@@ -25,3 +25,7 @@ _debug_*
 release*/
 app_err.txt
 app_out.txt
+ui-*.png
+app2_*.txt
+e_err.txt
+e_out.txt

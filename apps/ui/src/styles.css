@@ -244,3 +244,70 @@ body {
 .list-row.clickable:hover { background: rgba(102, 192, 244, 0.08); }
 
 .versions { margin-top: 18px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,0.08); }
+
+/* M3: компактные вкладки и фиксированные строки */
+.segmented {
+  grid-column: 1 / -1;
+  display: inline-flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  width: fit-content;
+}
+
+.seg-btn {
+  border: 0;
+  background: transparent;
+  color: #8b949e;
+  padding: 8px 16px;
+  border-radius: 9px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.seg-btn:hover { color: #e6edf3; }
+.seg-btn.active { background: rgba(26, 159, 255, 0.18); color: #66c0f4; }
+
+.list.scroll-list {
+  max-height: 360px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.list-row {
+  align-items: center;
+  gap: 14px;
+  padding: 10px 14px;
+  min-height: 58px;
+}
+
+.list-row > div:first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.list-title {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.path-preview {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.list-row .ghost { flex: 0 0 auto; min-width: 132px; }
+.list-row .row-actions { flex: 0 0 auto; flex-wrap: nowrap; }
+
+.page-header h1 { font-size: 26px; }
+.content { padding: 28px 32px 40px; }
+.grid { gap: 14px; }

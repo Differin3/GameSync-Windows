@@ -73,6 +73,7 @@ function formatDate(value?: string): string {
 
 export default function App() {
   const [page, setPage] = useState<Page>("games");
+  const [gamesTab, setGamesTab] = useState<"steam" | "cloud" | "manual">("steam");
   const [status, setStatus] = useState<CoreStatus>("checking");
   const [info, setInfo] = useState<CoreInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -402,7 +403,28 @@ export default function App() {
 
         {page === "games" && (
           <section className="grid">
-            <article className="card wide">
+            <div className="segmented">
+              <button
+                className={`seg-btn ${gamesTab === "steam" ? "active" : ""}`}
+                onClick={() => setGamesTab("steam")}
+              >
+                Steam
+              </button>
+              <button
+                className={`seg-btn ${gamesTab === "cloud" ? "active" : ""}`}
+                onClick={() => setGamesTab("cloud")}
+              >
+                В облаке
+              </button>
+              <button
+                className={`seg-btn ${gamesTab === "manual" ? "active" : ""}`}
+                onClick={() => setGamesTab("manual")}
+              >
+                Вручную
+              </button>
+            </div>
+
+            <article className="card wide" style={{ display: gamesTab === "steam" ? undefined : "none" }}>
               <div className="card-head">
                 <h2>Steam</h2>
                 <button className="ghost" onClick={() => void loadSteam()} disabled={steamBusy}>
@@ -433,16 +455,16 @@ export default function App() {
                 <p className="muted">Steam не найден. Укажите игру и путь вручную ниже.</p>
               )}
               {steamGames.length > 0 && (
-                <div className="list">
+                <div className="list scroll-list">
                   {steamGames.map((game) => (
                     <div className="list-row" key={game.appid}>
                       <div>
                         <div className="list-title">
                           {game.name} <span className="muted">· appid {game.appid}</span>
                         </div>
-                        <div className="muted">
+                        <div className="muted path-preview" title={game.save_paths.join("\n")}>
                           {game.save_paths.length > 0
-                            ? game.save_paths.join(" · ")
+                            ? `${game.save_paths[0]}${game.save_paths.length > 1 ? ` · ещё ${game.save_paths.length - 1}` : ""}`
                             : "пути сохранений не найдены — добавьте вручную"}
                         </div>
                       </div>
@@ -457,9 +479,12 @@ export default function App() {
                   ))}
                 </div>
               )}
+              {!steamBusy && steamGames.length === 0 && steamFound !== false && (
+                <p className="muted">Игры не найдены. Нажмите «Найти игры».</p>
+              )}
             </article>
 
-            <article className="card wide">
+            <article className="card wide" style={{ display: gamesTab === "manual" ? undefined : "none" }}>
               <h2>Синхронизировать игру вручную</h2>
               <p className="muted">
                 Укажите название и папки сохранений (несколько путей — через «;»). Архив уйдёт в
@@ -485,7 +510,7 @@ export default function App() {
               {syncMessage && <p className={syncMessage.ok ? "ok" : "error"}>{syncMessage.text}</p>}
             </article>
 
-            <article className="card wide">
+            <article className="card wide" style={{ display: gamesTab === "cloud" ? undefined : "none" }}>
               <div className="card-head">
                 <h2>В облаке</h2>
                 <button className="ghost" onClick={() => void loadGames()}>Обновить</button>
@@ -493,7 +518,7 @@ export default function App() {
               {games.length === 0 ? (
                 <p className="muted">Пока пусто. Синхронизируйте первую игру.</p>
               ) : (
-                <div className="list">
+                <div className="list scroll-list">
                   {games.map((game) => (
                     <div
                       className="list-row clickable"
@@ -502,7 +527,11 @@ export default function App() {
                     >
                       <div>
                         <div className="list-title">{game.game}</div>
-                        <div className="muted">{game.paths?.join(" · ") || "—"}</div>
+                        <div className="muted path-preview" title={(game.paths || []).join("\n")}>
+                          {game.paths && game.paths.length > 0
+                            ? `${game.paths[0]}${game.paths.length > 1 ? ` · ещё ${game.paths.length - 1}` : ""}`
+                            : "—"}
+                        </div>
                       </div>
                       <div className="list-meta">
                         <span>{formatDate(game.last_sync)}</span>
