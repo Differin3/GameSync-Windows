@@ -65,6 +65,22 @@ def latest_entry(game: str) -> Optional[Dict[str, Any]]:
     return entries[0] if entries else None
 
 
+def list_entries(game: str) -> List[Dict[str, Any]]:
+    return list(load_index().get(game) or [])
+
+
+def remove_entry(game: str, remote: str) -> bool:
+    with _lock:
+        data = load_index()
+        entries = data.get(game) or []
+        remaining = [item for item in entries if item.get("remote") != remote]
+        if len(remaining) == len(entries):
+            return False
+        data[game] = remaining
+        _save(data)
+    return True
+
+
 def list_games() -> List[Dict[str, Any]]:
     data = load_index()
     result = []

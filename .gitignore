@@ -22,3 +22,6 @@ Thumbs.db
 apps/desktop/ui-dist/
 *_out.txt
 _debug_*
+release*/
+app_err.txt
+app_out.txt

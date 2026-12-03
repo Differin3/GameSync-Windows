@@ -212,6 +212,31 @@ def dispatch(method: str, params: Dict[str, Any]) -> Any:
     if method == "list_games":
         return {"games": index.list_games()}
 
+    if method == "list_versions":
+        game = str(params.get("game") or "")
+        return {"game": game, "versions": index.list_entries(game)}
+
+    if method == "restore_version":
+        return sync_core.restore_remote(
+            game=str(params.get("game") or ""),
+            remote=str(params.get("remote") or ""),
+            expected_sha=params.get("sha256") or None,
+            targets=dict(params.get("targets") or {}),
+        )
+
+    if method == "delete_version":
+        game = str(params.get("game") or "")
+        remote = str(params.get("remote") or "")
+        if not game or not remote:
+            return {"success": False, "error": "Нужны game и remote"}
+        try:
+            provider = storage.build_provider()
+            deleted = provider.delete_file(remote)
+        except Exception as error:  # noqa: BLE001
+            return {"success": False, "error": str(error)}
+        index.remove_entry(game, remote)
+        return {"success": bool(deleted)}
+
     if method == "restore_latest":
         return sync_core.restore_latest(
             game=str(params.get("game") or ""),

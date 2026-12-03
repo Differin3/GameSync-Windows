@@ -5,10 +5,9 @@
 [![CI](https://img.shields.io/github/actions/workflow/status/Differin3/GameSync-Windows/windows.yml?label=CI)](https://github.com/Differin3/GameSync-Windows/actions)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-> Статус: **M2 готов**. Работают: WebDAV, архивы `.tar.gz` с манифестом v2,
-> поиск Steam-игр и путей сохранений, ручная синхронизация, история и
-> восстановление, монитор запуска/выхода игры, автосинхронизация после выхода
-> и загрузка перед запуском.
+> Статус: **M3 готов**. Работают: WebDAV, архивы с манифестом v2, поиск
+> Steam-игр, монитор запуска/выхода, автосинхронизация и pull, история версий,
+> восстановление выбранной версии и удаление, сборка установщика.
 
 ### Что уже работает
 
@@ -16,10 +15,11 @@
 - поиск Steam: `libraryfolders.vdf`, `appmanifest`, `userdata`, эвристики путей;
 - ручная синхронизация папки сохранений в `GameSync/<Игра>.tar.gz` + версия;
 - локальная история версий и SHA256;
-- восстановление последней версии с проверкой хешей;
+- выбор версии и восстановление с проверкой хешей;
+- удаление версии из облака и истории;
 - монитор процессов: старт/выход игры;
-- автосинхронизация после выхода и pull перед запуском (по настройкам);
-- live-проверка: sync → list → restore на локальном WebDAV.
+- автосинхронизация после выхода и pull перед запуском;
+- установщик NSIS (`scripts/package.ps1`).
 
 ## Идея
 
@@ -79,9 +79,13 @@ python -m unittest discover -s sidecar/tests -v
 Установщик:
 
 ```powershell
+npm run build
 scripts\build-sidecar.ps1
-npm run package
+powershell -ExecutionPolicy Bypass -File scripts\package.ps1
 ```
+
+Готовый файл: `release2\GameSync-Windows-Setup-0.1.0.exe`
+(portable-версия: `release2\win-unpacked\GameSync.exe`).
 
 ## Документация
 

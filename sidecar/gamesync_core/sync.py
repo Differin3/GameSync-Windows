@@ -183,3 +183,72 @@ def restore_latest(game: str, targets: Dict[str, str], provider=None) -> Dict[st
         }
     finally:
         shutil.rmtree(workdir, ignore_errors=True)
+
+
+def restore_remote(
+    game: str,
+    remote: str,
+    expected_sha: Optional[str] = None,
+    targets: Optional[Dict[str, str]] = None,
+    provider=None,
+) -> Dict[str, Any]:
+    """Восстановить конкретную облачную версию (по remote-пути)."""
+    game = (game or "").strip()
+    targets = targets or {}
+    if not game:
+        return {"success": False, "error": "Не указано название игры"}
+    if not remote:
+        return {"success": False, "error": "Не указана версия"}
+    if not targets:
+        return {"success": False, "error": "Не указаны папки назначения"}
+
+    try:
+        provider = provider or storage.build_provider()
+    except Exception as error:  # noqa: BLE001
+        return {"success": False, "error": str(error)}
+
+    workdir = tempfile.mkdtemp(prefix="gamesync-win-restore-")
+    try:
+        archive_path = os.path.join(workdir, "backup.tar.gz")
+        if not provider.download_file(remote, archive_path):
+            return {"success": False, "error": "Не удалось скачать версию из облака"}
+
+        if expected_sha and sha256_file(archive_path) != expected_sha:
+            return {"success": False, "error": "Архив повреждён: SHA256 не совпал"}
+
+        manifest = restore_engine.read_manifest(archive_path)
+        if not manifest:
+            return {"success": False, "error": "В архиве нет манифеста GameSync"}
+
+        rewritten = dict(manifest)
+        rewritten_paths = []
+        fallback = next(iter(targets.values())) if len(targets) == 1 else None
+        for item in manifest.get("paths") or []:
+            root = str(item.get("root") or "")
+            destination = targets.get(root) or fallback
+            if not destination:
+                return {
+                    "success": False,
+                    "error": f"Не задана папка назначения для корня «{root}»",
+                }
+            rewritten_paths.append({**item, "path": str(Path(destination))})
+        rewritten["paths"] = rewritten_paths
+
+        common = Path(os.path.commonpath([str(Path(p).parent) for p in targets.values()]))
+        result = restore_engine.restore_archive(
+            archive_path,
+            rewritten,
+            allowed_root=common,
+            remove_extra=False,
+        )
+        mismatched = result.get("mismatched") or []
+        return {
+            "success": not mismatched,
+            "game": game,
+            "files": int(result.get("files") or 0),
+            "verified": int(result.get("verified") or 0),
+            "mismatched": mismatched[:20],
+            "error": "Проверка SHA256 не пройдена" if mismatched else None,
+        }
+    finally:
+        shutil.rmtree(workdir, ignore_errors=True)

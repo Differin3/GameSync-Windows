@@ -29,6 +29,19 @@ interface WatchSettings {
   pull_on_launch: boolean;
 }
 
+interface VersionEntry {
+  remote: string;
+  created: string;
+  size: number;
+  sha256?: string;
+  kind?: string;
+}
+
+function baseName(path: string): string {
+  const parts = path.replace(/\\/g, "/").split("/").filter(Boolean);
+  return parts[parts.length - 1] || "saves";
+}
+
 interface StorageForm {
   url: string;
   username: string;
@@ -80,6 +93,11 @@ export default function App() {
   const [watchSettings, setWatchSettings] = useState<WatchSettings>({ auto_sync: false, pull_on_launch: false });
   const [toast, setToast] = useState<string | null>(null);
 
+  const [selectedGame, setSelectedGame] = useState<string | null>(null);
+  const [selectedPaths, setSelectedPaths] = useState<string[]>([]);
+  const [versions, setVersions] = useState<VersionEntry[]>([]);
+  const [versionBusy, setVersionBusy] = useState<string | null>(null);
+
   const checkCore = async () => {
     setStatus("checking");
     setError(null);
@@ -128,6 +146,30 @@ export default function App() {
     }
   };
 
+  const syncSteamGame = async (game: SteamGame) => {
+    setSyncBusy(true);
+    setSyncMessage(null);
+    try {
+      const result = await call<{ success: boolean; error?: string; size?: number; sha256?: string }>("sync_game", {
+        game: game.cloud_name || game.name,
+        paths: game.save_paths,
+      });
+      if (result.success) {
+        setSyncMessage({
+          ok: true,
+          text: `${game.name}: загружено ${formatBytes(result.size)} · SHA256 ${result.sha256?.slice(0, 12)}…`,
+        });
+        await loadGames();
+      } else {
+        setSyncMessage({ ok: false, text: `${game.name}: ${result.error || "ошибка синхронизации"}` });
+      }
+    } catch (e) {
+      setSyncMessage({ ok: false, text: e instanceof Error ? e.message : String(e) });
+    } finally {
+      setSyncBusy(false);
+    }
+  };
+
   const loadWatchSettings = async () => {
     try {
       const data = await call<{ settings: WatchSettings }>("settings_get");
@@ -150,27 +192,64 @@ export default function App() {
     }
   };
 
-  const syncSteamGame = async (game: SteamGame) => {
-    setSyncBusy(true);
-    setSyncMessage(null);
+  const openVersions = async (game: string, paths: string[] = []) => {
+    setSelectedGame(game);
+    setSelectedPaths(paths);
+    setVersions([]);
     try {
-      const result = await call<{ success: boolean; error?: string; size?: number; sha256?: string }>("sync_game", {
-        game: game.cloud_name || game.name,
-        paths: game.save_paths,
-      });
-      if (result.success) {
-        setSyncMessage({
-          ok: true,
-          text: `${game.name}: загружено ${formatBytes(result.size)} · SHA256 ${result.sha256?.slice(0, 12)}…`,
-        });
-        await loadGames();
-      } else {
-        setSyncMessage({ ok: false, text: `${game.name}: ${result.error || "ошибка синхронизации"}` });
-      }
+      const data = await call<{ versions: VersionEntry[] }>("list_versions", { game });
+      setVersions(data.versions || []);
     } catch (e) {
-      setSyncMessage({ ok: false, text: e instanceof Error ? e.message : String(e) });
+      setToast(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const restoreVersion = async (version: VersionEntry) => {
+    if (!selectedGame) return;
+    if (selectedPaths.length === 0) {
+      setToast("Нет известных путей сохранений — сначала синхронизируйте игру");
+      return;
+    }
+    setVersionBusy(version.remote);
+    try {
+      const targets = Object.fromEntries(selectedPaths.map((path) => [baseName(path), path]));
+      const result = await call<{ success: boolean; files?: number; verified?: number; error?: string }>(
+        "restore_version",
+        {
+          game: selectedGame,
+          remote: version.remote,
+          sha256: version.sha256,
+          targets,
+        }
+      );
+      setToast(
+        result.success
+          ? `Восстановлено ${result.files ?? 0} файлов (${result.verified ?? 0} проверено)`
+          : `Ошибка восстановления: ${result.error || "неизвестно"}`
+      );
+    } catch (e) {
+      setToast(e instanceof Error ? e.message : String(e));
     } finally {
-      setSyncBusy(false);
+      setVersionBusy(null);
+    }
+  };
+
+  const deleteVersion = async (version: VersionEntry) => {
+    if (!selectedGame) return;
+    if (!window.confirm(`Удалить версию от ${formatDate(version.created)} из облака?`)) return;
+    setVersionBusy(version.remote);
+    try {
+      const result = await call<{ success: boolean; error?: string }>("delete_version", {
+        game: selectedGame,
+        remote: version.remote,
+      });
+      setToast(result.success ? "Версия удалена" : `Не удалось удалить: ${result.error || "ошибка"}`);
+      await openVersions(selectedGame, selectedPaths);
+      await loadGames();
+    } catch (e) {
+      setToast(e instanceof Error ? e.message : String(e));
+    } finally {
+      setVersionBusy(null);
     }
   };
 
@@ -416,7 +495,11 @@ export default function App() {
               ) : (
                 <div className="list">
                   {games.map((game) => (
-                    <div className="list-row" key={game.game}>
+                    <div
+                      className="list-row clickable"
+                      key={game.game}
+                      onClick={() => void openVersions(game.game, game.paths || [])}
+                    >
                       <div>
                         <div className="list-title">{game.game}</div>
                         <div className="muted">{game.paths?.join(" · ") || "—"}</div>
@@ -428,6 +511,49 @@ export default function App() {
                       </div>
                     </div>
                   ))}
+                </div>
+              )}
+
+              {selectedGame && (
+                <div className="versions">
+                  <div className="card-head">
+                    <h2>Версии: {selectedGame}</h2>
+                    <button className="ghost" onClick={() => void openVersions(selectedGame, selectedPaths)}>
+                      Обновить
+                    </button>
+                  </div>
+                  {versions.length === 0 ? (
+                    <p className="muted">Версий нет.</p>
+                  ) : (
+                    <div className="list">
+                      {versions.map((version) => (
+                        <div className="list-row" key={version.remote}>
+                          <div>
+                            <div className="list-title">{formatDate(version.created)}</div>
+                            <div className="muted">
+                              {formatBytes(version.size)} · {version.remote}
+                            </div>
+                          </div>
+                          <div className="row-actions">
+                            <button
+                              className="primary"
+                              onClick={() => void restoreVersion(version)}
+                              disabled={versionBusy === version.remote}
+                            >
+                              {versionBusy === version.remote ? "…" : "Восстановить"}
+                            </button>
+                            <button
+                              className="ghost"
+                              onClick={() => void deleteVersion(version)}
+                              disabled={versionBusy === version.remote}
+                            >
+                              Удалить
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
             </article>
