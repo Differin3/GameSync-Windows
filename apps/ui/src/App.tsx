@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { CLOUD_ROOT } from "@gamesync/protocol";
 
 interface CoreInfo {
   version?: string;
@@ -35,6 +34,28 @@ interface VersionEntry {
   size: number;
   sha256?: string;
   kind?: string;
+}
+
+interface CloudGame {
+  game: string;
+  remote: string;
+  size?: number;
+  modified?: string;
+}
+
+interface ManualGame {
+  key: string;
+  name: string;
+  cloud_name: string;
+  paths: string[];
+}
+
+interface StorageStatus {
+  configured: boolean;
+  connected: boolean;
+  provider: string;
+  message?: string;
+  error?: string;
 }
 
 function baseName(path: string): string {
@@ -73,7 +94,7 @@ function formatDate(value?: string): string {
 
 export default function App() {
   const [page, setPage] = useState<Page>("games");
-  const [gamesTab, setGamesTab] = useState<"steam" | "cloud" | "manual">("steam");
+  const [gamesTab, setGamesTab] = useState<"steam" | "cloud" | "backups" | "manual">("steam");
   const [status, setStatus] = useState<CoreStatus>("checking");
   const [info, setInfo] = useState<CoreInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -93,6 +114,10 @@ export default function App() {
   const [steamBusy, setSteamBusy] = useState(false);
   const [watchSettings, setWatchSettings] = useState<WatchSettings>({ auto_sync: false, pull_on_launch: false });
   const [toast, setToast] = useState<string | null>(null);
+  const [cloudGames, setCloudGames] = useState<CloudGame[]>([]);
+  const [cloudLoading, setCloudLoading] = useState(false);
+  const [manualGames, setManualGames] = useState<ManualGame[]>([]);
+  const [storageStatus, setStorageStatus] = useState<StorageStatus | null>(null);
 
   const [selectedGame, setSelectedGame] = useState<string | null>(null);
   const [selectedPaths, setSelectedPaths] = useState<string[]>([]);
@@ -148,6 +173,98 @@ export default function App() {
       setSyncMessage({ ok: false, text: e instanceof Error ? e.message : String(e) });
     } finally {
       setSteamBusy(false);
+    }
+  };
+
+  const loadCloudGames = async () => {
+    setCloudLoading(true);
+    try {
+      const data = await call<{ success: boolean; games: CloudGame[]; error?: string }>("cloud_games");
+      setCloudGames(data.games || []);
+      if (!data.success) setToast(data.error || "Не удалось получить список облака");
+    } catch (e) {
+      setToast(e instanceof Error ? e.message : String(e));
+    } finally {
+      setCloudLoading(false);
+    }
+  };
+
+  const loadManualGames = async () => {
+    try {
+      const data = await call<{ games: ManualGame[] }>("manual_games");
+      setManualGames(data.games || []);
+    } catch {
+      /* ядро стартует */
+    }
+  };
+
+  const loadStorageStatus = async (force = false) => {
+    try {
+      const data = await call<StorageStatus>("storage_status", { force });
+      setStorageStatus(data);
+    } catch (e) {
+      setStorageStatus({
+        configured: false,
+        connected: false,
+        provider: "WebDAV",
+        error: e instanceof Error ? e.message : String(e),
+      });
+    }
+  };
+
+  const saveManualGame = async () => {
+    if (!gameName.trim()) {
+      setSyncMessage({ ok: false, text: "Укажите название игры" });
+      return;
+    }
+    const paths = gamePath
+      .split(/\r?\n|;/)
+      .map((item) => item.trim())
+      .filter(Boolean);
+    try {
+      await call("manual_save", {
+        name: gameName.trim(),
+        cloud_name: gameName.trim(),
+        paths,
+      });
+      setSyncMessage({ ok: true, text: "Игра добавлена в список" });
+      await loadManualGames();
+    } catch (e) {
+      setSyncMessage({ ok: false, text: e instanceof Error ? e.message : String(e) });
+    }
+  };
+
+  const syncManualGame = async (game: ManualGame) => {
+    if (game.paths.length === 0) {
+      setToast("Сначала укажите пути в настройке игры");
+      return;
+    }
+    setSyncBusy(true);
+    try {
+      const result = await call<{ success: boolean; error?: string; size?: number }>("sync_game", {
+        game: game.cloud_name || game.name,
+        paths: game.paths,
+      });
+      setToast(
+        result.success
+          ? `Сохранено: ${game.name} (${formatBytes(result.size)})`
+          : `Ошибка: ${result.error || "неизвестно"}`
+      );
+      await loadGames();
+    } catch (e) {
+      setToast(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSyncBusy(false);
+    }
+  };
+
+  const deleteManualGame = async (game: ManualGame) => {
+    if (!window.confirm(`Удалить «${game.name}» из списка?`)) return;
+    try {
+      await call("manual_delete", { key: game.key });
+      await loadManualGames();
+    } catch (e) {
+      setToast(e instanceof Error ? e.message : String(e));
     }
   };
 
@@ -290,6 +407,11 @@ export default function App() {
     void loadGames();
     void loadSteam();
     void loadWatchSettings();
+    void loadCloudGames();
+    void loadManualGames();
+    void loadStorageStatus();
+    const timer = setInterval(() => void loadStorageStatus(true), 60_000);
+    return () => clearInterval(timer);
   }, []);
 
   useEffect(() => {
@@ -360,7 +482,7 @@ export default function App() {
     setSyncMessage(null);
     try {
       const paths = gamePath
-        .split(";")
+        .split(/\r?\n|;/)
         .map((item) => item.trim())
         .filter(Boolean);
       const result = await call<{ success: boolean; error?: string; size?: number; sha256?: string }>("sync_game", {
@@ -423,9 +545,25 @@ export default function App() {
                 : "WebDAV-хранилище: то же, что используется на Steam Deck."}
             </p>
           </div>
-          <button className="primary" onClick={() => void checkCore()}>
-            Проверить ядро
-          </button>
+          <div className="header-actions">
+            <span
+              className={`cloud-pill ${
+                storageStatus?.connected ? "ok" : storageStatus?.configured ? "err" : "idle"
+              }`}
+              title={storageStatus?.error || storageStatus?.message || ""}
+            >
+              {storageStatus
+                ? storageStatus.connected
+                  ? "Облако: подключено"
+                  : storageStatus.configured
+                    ? "Облако: ошибка"
+                    : "Облако: не настроено"
+                : "Облако: проверка…"}
+            </span>
+            <button className="primary" onClick={() => void checkCore()}>
+              Проверить ядро
+            </button>
+          </div>
         </header>
 
         {error && <p className="error">{error}</p>}
@@ -442,15 +580,24 @@ export default function App() {
               </button>
               <button
                 className={`seg-btn ${gamesTab === "cloud" ? "active" : ""}`}
-                onClick={() => setGamesTab("cloud")}
+                onClick={() => {
+                  setGamesTab("cloud");
+                  void loadCloudGames();
+                }}
               >
-                В облаке
+                Облако
+              </button>
+              <button
+                className={`seg-btn ${gamesTab === "backups" ? "active" : ""}`}
+                onClick={() => setGamesTab("backups")}
+              >
+                Бэкапы
               </button>
               <button
                 className={`seg-btn ${gamesTab === "manual" ? "active" : ""}`}
                 onClick={() => setGamesTab("manual")}
               >
-                Вручную
+                Другие
               </button>
             </div>
 
@@ -551,33 +698,105 @@ export default function App() {
               )}
             </article>
 
+            <article className="card wide" style={{ display: gamesTab === "cloud" ? undefined : "none" }}>
+              <div className="card-head">
+                <h2>Список из облака</h2>
+                <button className="ghost" onClick={() => void loadCloudGames()} disabled={cloudLoading}>
+                  {cloudLoading ? "Загрузка…" : "Обновить"}
+                </button>
+              </div>
+              <p className="muted">Бэкапы, уже лежащие в облаке. Можно связать с локальной папкой.</p>
+              {cloudGames.length === 0 ? (
+                <p className="muted">{cloudLoading ? "Читаю облако…" : "В облаке пока нет сохранений."}</p>
+              ) : (
+                <div className="list scroll-list">
+                  {cloudGames.map((game) => (
+                    <div className="list-row" key={game.remote}>
+                      <div>
+                        <div className="list-title">{game.game}</div>
+                        <div className="muted path-preview">
+                          {formatBytes(game.size)} · {game.modified || "—"}
+                        </div>
+                      </div>
+                      <button
+                        className="ghost"
+                        onClick={() => {
+                          setGameName(game.game);
+                          setGamePath("");
+                          setGamesTab("manual");
+                        }}
+                      >
+                        Добавить
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </article>
+
             <article className="card wide" style={{ display: gamesTab === "manual" ? undefined : "none" }}>
-              <h2>Синхронизировать игру вручную</h2>
+              <h2>Не-Steam игра</h2>
               <p className="muted">
-                Укажите название и папки сохранений (несколько путей — через «;»). Архив уйдёт в
-                <span className="mono"> {CLOUD_ROOT}/&lt;Игра&gt;.tar.gz</span>.
+                Добавьте игру вручную: название, пути сохранений и имя в облаке. После этого она
+                появится в списке и будет доступна для синхронизации.
               </p>
-              <div className="form">
+              <div className="form column">
                 <input
                   className="input"
                   placeholder="Название игры, например Darksiders2"
                   value={gameName}
                   onChange={(e) => setGameName(e.target.value)}
                 />
-                <input
-                  className="input"
-                  placeholder="C:\\Users\\...\\Documents\\My Games\\Game"
+                <textarea
+                  className="input textarea"
+                  placeholder={"Пути сохранений — по одному в строке:\nC:\\Users\\...\\Documents\\My Games\\Game"}
                   value={gamePath}
                   onChange={(e) => setGamePath(e.target.value)}
+                  rows={3}
                 />
-                <button className="primary" onClick={() => void manualSync()} disabled={syncBusy || !gameName || !gamePath}>
-                  {syncBusy ? "Синхронизация…" : "Синхронизировать"}
+              </div>
+              <div className="row-actions">
+                <button className="primary" onClick={() => void saveManualGame()}>
+                  Добавить в список
+                </button>
+                <button
+                  className="ghost"
+                  onClick={() => void manualSync()}
+                  disabled={syncBusy || !gameName || !gamePath}
+                >
+                  {syncBusy ? "Синхронизация…" : "Синхронизировать сейчас"}
                 </button>
               </div>
               {syncMessage && <p className={syncMessage.ok ? "ok" : "error"}>{syncMessage.text}</p>}
+
+              <div className="section-sub">Мои игры</div>
+              {manualGames.length === 0 ? (
+                <p className="muted">Пока нет добавленных игр.</p>
+              ) : (
+                <div className="list">
+                  {manualGames.map((game) => (
+                    <div className="list-row" key={game.key}>
+                      <div>
+                        <div className="list-title">{game.name}</div>
+                        <div className="muted path-preview" title={game.paths.join("\n")}>
+                          {game.paths.length > 0 ? game.paths.join(" · ") : "пути не заданы"}
+                        </div>
+                      </div>
+                      <div className="row-actions">
+                        <button className="ghost" onClick={() => void syncManualGame(game)} disabled={syncBusy}>
+                          Синхронизировать
+                        </button>
+                        <button className="ghost" onClick={() => void deleteManualGame(game)}>
+                          Удалить
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </article>
 
-            <article className="card wide" style={{ display: gamesTab === "cloud" ? undefined : "none" }}>
+            <article className="card wide" style={{ display: gamesTab === "backups" ? undefined : "none" }}>
               <div className="card-head">
                 <h2>В облаке</h2>
                 <button className="ghost" onClick={() => void loadGames()}>Обновить</button>

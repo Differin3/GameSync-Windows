@@ -13,10 +13,13 @@ from typing import Any, Dict, List
 from . import __version__
 from . import index, steam, storage, sync as sync_core, watcher
 from .config import (
+    delete_manual_game,
+    list_manual_games,
     load_games_config,
     load_settings,
     load_storage,
     save_game_config,
+    save_manual_game,
     save_settings,
     save_storage,
 )
@@ -28,6 +31,7 @@ _watcher: watcher.GameWatcher | None = None
 _cache_lock = threading.Lock()
 _games_cache: List[Dict[str, Any]] = []
 _games_cache_ts = 0.0
+_storage_cache: Dict[str, Any] = {"ts": 0.0, "result": None}
 CACHE_TTL = 30.0
 
 
@@ -65,6 +69,58 @@ def _games_with_overrides(force: bool = False) -> List[Dict[str, Any]]:
 def _targets_for(paths: List[str]) -> Dict[str, str]:
     """Сопоставление корней архива с локальными папками по имени папки."""
     return {Path(path).name: path for path in paths if path}
+
+
+def _storage_status(force: bool = False) -> Dict[str, Any]:
+    global _storage_cache
+    if not force and _storage_cache["result"] and time.time() - _storage_cache["ts"] < 60:
+        return _storage_cache["result"]
+
+    config = load_storage()
+    if not (config.get("url") or "").strip():
+        result = {
+            "configured": False,
+            "connected": False,
+            "provider": "WebDAV",
+            "error": "URL хранилища не задан",
+        }
+    else:
+        checked = storage.test_storage()
+        result = {
+            "configured": True,
+            "connected": bool(checked.get("success")),
+            "provider": "WebDAV",
+            "message": checked.get("message"),
+            "error": checked.get("error"),
+        }
+    _storage_cache = {"ts": time.time(), "result": result}
+    return result
+
+
+def _cloud_games() -> Dict[str, Any]:
+    try:
+        provider = storage.build_provider()
+    except Exception as error:  # noqa: BLE001
+        return {"success": False, "games": [], "error": str(error)}
+
+    files = provider.list_files("GameSync") or []
+    games: List[Dict[str, Any]] = []
+    for item in files:
+        name = str(item.get("name") or "")
+        if not name.endswith(".tar.gz"):
+            continue
+        remote = str(item.get("path") or f"GameSync/{name}")
+        info = provider.get_file_info(remote) or {}
+        games.append(
+            {
+                "game": name[: -len(".tar.gz")],
+                "remote": remote,
+                "size": info.get("size"),
+                "modified": info.get("modifiedTime") or info.get("createdTime"),
+            }
+        )
+    games.sort(key=lambda item: item["game"].lower())
+    return {"success": True, "games": games}
 
 
 def _pull_on_start(game: Dict[str, Any]) -> None:
@@ -167,10 +223,34 @@ def dispatch(method: str, params: Dict[str, Any]) -> Any:
     if method == "storage_set":
         allowed = {"url", "username", "password", "webdav_provider", "provider"}
         updates = {key: params[key] for key in allowed if key in params}
+        _storage_cache["result"] = None
         return {"success": True, "storage": save_storage(**updates)}
 
     if method == "storage_test":
-        return storage.test_storage()
+        result = storage.test_storage()
+        _storage_cache["result"] = None
+        return result
+
+    if method == "storage_status":
+        return _storage_status(force=bool(params.get("force")))
+
+    if method == "cloud_games":
+        return _cloud_games()
+
+    if method == "manual_games":
+        return {"games": list_manual_games()}
+
+    if method == "manual_save":
+        name = str(params.get("name") or "").strip()
+        if not name:
+            return {"success": False, "error": "Укажите название игры"}
+        paths = [str(item) for item in (params.get("paths") or []) if item]
+        game = save_manual_game(name, paths, str(params.get("cloud_name") or ""))
+        return {"success": True, "game": game}
+
+    if method == "manual_delete":
+        key = str(params.get("key") or "")
+        return {"success": delete_manual_game(key)}
 
     if method == "settings_get":
         return {"settings": load_settings(), "watching": bool(_watcher and _watcher.is_alive())}

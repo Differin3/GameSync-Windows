@@ -99,3 +99,42 @@ def save_game_config(appid: int, **updates: Any) -> Dict[str, Any]:
     data[key] = game
     _save_json(GAMES_FILE, data)
     return game
+
+
+def save_manual_game(name: str, paths: list, cloud_name: str = "") -> Dict[str, Any]:
+    key = "manual:" + (name or "").strip().lower().replace(" ", "-")
+    data = load_games_config()
+    data[key] = {
+        "name": (name or "").strip(),
+        "cloud_name": (cloud_name or name or "").strip(),
+        "paths": [str(item) for item in (paths or []) if item],
+        "manual": True,
+    }
+    _save_json(GAMES_FILE, data)
+    return {"key": key, **data[key]}
+
+
+def delete_manual_game(key: str) -> bool:
+    data = load_games_config()
+    if key not in data:
+        return False
+    data.pop(key, None)
+    _save_json(GAMES_FILE, data)
+    return True
+
+
+def list_manual_games() -> list:
+    data = load_games_config()
+    result = []
+    for key, game in data.items():
+        if not key.startswith("manual:"):
+            continue
+        result.append(
+            {
+                "key": key,
+                "name": game.get("name") or key[7:],
+                "cloud_name": game.get("cloud_name") or game.get("name") or "",
+                "paths": list(game.get("paths") or []),
+            }
+        )
+    return sorted(result, key=lambda item: item["name"].lower())
