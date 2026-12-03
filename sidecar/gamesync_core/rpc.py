@@ -8,12 +8,15 @@ import sys
 from typing import Any, Dict
 
 from . import __version__
+from . import index, storage, sync as sync_core
+from .config import load_settings, load_storage, save_settings, save_storage
 from .protocol import config_dir, contract_info
 
 
 def dispatch(method: str, params: Dict[str, Any]) -> Any:
     if method == "ping":
         return {"pong": True, "version": __version__}
+
     if method == "info":
         return {
             "version": __version__,
@@ -21,8 +24,40 @@ def dispatch(method: str, params: Dict[str, Any]) -> Any:
             "python": platform.python_version(),
             "config_dir": str(config_dir()),
         }
+
     if method == "contract":
         return contract_info()
+
+    if method == "storage_get":
+        return {"storage": load_storage(), "settings": load_settings()}
+
+    if method == "storage_set":
+        allowed = {"url", "username", "password", "webdav_provider", "provider"}
+        updates = {key: params[key] for key in allowed if key in params}
+        if params.get("max_backup_versions") is not None:
+            save_settings(max_backup_versions=int(params["max_backup_versions"]))
+        return {"success": True, "storage": save_storage(**updates)}
+
+    if method == "storage_test":
+        return storage.test_storage()
+
+    if method == "sync_game":
+        settings = load_settings()
+        return sync_core.sync_game(
+            game=str(params.get("game") or ""),
+            save_paths=list(params.get("paths") or []),
+            max_versions=int(settings.get("max_backup_versions") or 10),
+        )
+
+    if method == "list_games":
+        return {"games": index.list_games()}
+
+    if method == "restore_latest":
+        return sync_core.restore_latest(
+            game=str(params.get("game") or ""),
+            targets=dict(params.get("targets") or {}),
+        )
+
     raise ValueError(f"Неизвестный метод: {method}")
 
 

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { CLOUD_ROOT, latestArchivePath } from "@gamesync/protocol";
+import { CLOUD_ROOT } from "@gamesync/protocol";
 
 interface CoreInfo {
   version?: string;
@@ -8,25 +8,65 @@ interface CoreInfo {
   config_dir?: string;
 }
 
+interface GameSummary {
+  game: string;
+  last_sync?: string;
+  size?: number;
+  versions?: number;
+  paths?: string[];
+}
+
+interface StorageForm {
+  url: string;
+  username: string;
+  password: string;
+}
+
 type CoreStatus = "checking" | "online" | "offline";
+type Page = "games" | "settings";
+
+async function call<T>(method: string, params: Record<string, unknown> = {}): Promise<T> {
+  if (!window.gamesync) throw new Error("Приложение запущено вне Electron");
+  const response = await window.gamesync.invoke<T>("sidecar:call", { method, params });
+  if (!response.ok) throw new Error(response.error || "Ошибка ядра");
+  return response.result as T;
+}
+
+function formatBytes(value?: number): string {
+  if (!value || value <= 0) return "—";
+  const units = ["Б", "КБ", "МБ", "ГБ"];
+  const index = Math.min(Math.floor(Math.log(value) / Math.log(1024)), units.length - 1);
+  return `${Math.round((value / 1024 ** index) * 10) / 10} ${units[index]}`;
+}
+
+function formatDate(value?: string): string {
+  if (!value) return "—";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString("ru-RU");
+}
 
 export default function App() {
+  const [page, setPage] = useState<Page>("games");
   const [status, setStatus] = useState<CoreStatus>("checking");
   const [info, setInfo] = useState<CoreInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const [storage, setStorage] = useState<StorageForm>({ url: "", username: "", password: "" });
+  const [storageMessage, setStorageMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const [storageBusy, setStorageBusy] = useState(false);
+
+  const [games, setGames] = useState<GameSummary[]>([]);
+  const [gameName, setGameName] = useState("");
+  const [gamePath, setGamePath] = useState("");
+  const [syncBusy, setSyncBusy] = useState(false);
+  const [syncMessage, setSyncMessage] = useState<{ ok: boolean; text: string } | null>(null);
 
   const checkCore = async () => {
     setStatus("checking");
     setError(null);
     try {
-      if (!window.gamesync) {
-        throw new Error("Приложение запущено вне Electron — ядро недоступно");
-      }
-      const ping = await window.gamesync.invoke<{ pong: boolean }>("sidecar:call", { method: "ping" });
-      if (!ping.ok) throw new Error(ping.error || "Ядро не ответило");
-      const infoResponse = await window.gamesync.invoke<CoreInfo>("sidecar:call", { method: "info" });
-      if (!infoResponse.ok) throw new Error(infoResponse.error || "Не удалось получить информацию о ядре");
-      setInfo(infoResponse.result || null);
+      await call<{ pong: boolean }>("ping");
+      setInfo(await call<CoreInfo>("info"));
       setStatus("online");
     } catch (e) {
       setStatus("offline");
@@ -34,9 +74,99 @@ export default function App() {
     }
   };
 
+  const loadStorage = async () => {
+    try {
+      const data = await call<{ storage: StorageForm }>("storage_get");
+      setStorage({
+        url: data.storage.url || "",
+        username: data.storage.username || "",
+        password: data.storage.password || "",
+      });
+    } catch {
+      /* ядро ещё стартует — повторим при сохранении */
+    }
+  };
+
+  const loadGames = async () => {
+    try {
+      const data = await call<{ games: GameSummary[] }>("list_games");
+      setGames(data.games || []);
+    } catch (e) {
+      setSyncMessage({ ok: false, text: e instanceof Error ? e.message : String(e) });
+    }
+  };
+
   useEffect(() => {
     void checkCore();
+    void loadStorage();
+    void loadGames();
   }, []);
+
+  const saveStorage = async () => {
+    setStorageBusy(true);
+    setStorageMessage(null);
+    try {
+      await call("storage_set", {
+        url: storage.url.trim(),
+        username: storage.username,
+        password: storage.password,
+      });
+      setStorageMessage({ ok: true, text: "Настройки хранилища сохранены" });
+    } catch (e) {
+      setStorageMessage({ ok: false, text: e instanceof Error ? e.message : String(e) });
+    } finally {
+      setStorageBusy(false);
+    }
+  };
+
+  const testStorage = async () => {
+    setStorageBusy(true);
+    setStorageMessage(null);
+    try {
+      await call("storage_set", {
+        url: storage.url.trim(),
+        username: storage.username,
+        password: storage.password,
+      });
+      const result = await call<{ success: boolean; message?: string; error?: string }>("storage_test");
+      setStorageMessage({
+        ok: Boolean(result.success),
+        text: result.success ? result.message || "Подключение успешно" : result.error || "Ошибка подключения",
+      });
+    } catch (e) {
+      setStorageMessage({ ok: false, text: e instanceof Error ? e.message : String(e) });
+    } finally {
+      setStorageBusy(false);
+    }
+  };
+
+  const manualSync = async () => {
+    setSyncBusy(true);
+    setSyncMessage(null);
+    try {
+      const paths = gamePath
+        .split(";")
+        .map((item) => item.trim())
+        .filter(Boolean);
+      const result = await call<{ success: boolean; error?: string; size?: number; sha256?: string }>("sync_game", {
+        game: gameName.trim(),
+        paths,
+      });
+      if (result.success) {
+        setSyncMessage({
+          ok: true,
+          text: `Загружено в облако: ${formatBytes(result.size)} · SHA256 ${result.sha256?.slice(0, 12)}…`,
+        });
+        await loadGames();
+      } else {
+        setSyncMessage({ ok: false, text: result.error || "Ошибка синхронизации" });
+      }
+    } catch (e) {
+      setSyncMessage({ ok: false, text: e instanceof Error ? e.message : String(e) });
+    } finally {
+      setSyncBusy(false);
+    }
+  };
 
   const dotColor = status === "online" ? "#4ade80" : status === "checking" ? "#fbbf24" : "#f87171";
 
@@ -52,9 +182,12 @@ export default function App() {
         </div>
 
         <nav className="nav">
-          <button className="nav-item active">Игры</button>
-          <button className="nav-item" disabled>Бэкапы</button>
-          <button className="nav-item" disabled>Настройки</button>
+          <button className={`nav-item ${page === "games" ? "active" : ""}`} onClick={() => setPage("games")}>
+            Игры
+          </button>
+          <button className={`nav-item ${page === "settings" ? "active" : ""}`} onClick={() => setPage("settings")}>
+            Хранилище
+          </button>
         </nav>
 
         <div className="sidebar-footer">
@@ -68,69 +201,143 @@ export default function App() {
       <main className="content">
         <header className="page-header">
           <div>
-            <h1>Сохранения под контролем</h1>
-            <p>То же облако, что и на Steam Deck. Продолжайте игру на ПК без ручного копирования.</p>
+            <h1>{page === "games" ? "Игры" : "Хранилище"}</h1>
+            <p>
+              {page === "games"
+                ? "Ручная синхронизация сохранений в облако, общее с GameSync PortProton."
+                : "WebDAV-хранилище: то же, что используется на Steam Deck."}
+            </p>
           </div>
           <button className="primary" onClick={() => void checkCore()}>
             Проверить ядро
           </button>
         </header>
 
-        <section className="grid">
-          <article className="card">
-            <h2>Ядро синхронизации</h2>
-            <div className="row">
-              <span className="status-dot" style={{ background: dotColor }} />
-              <span>{status === "online" ? "Работает" : status === "checking" ? "Запускается…" : "Нет связи"}</span>
-            </div>
-            {error && <p className="error">{error}</p>}
-            {info && (
+        {error && <p className="error">{error}</p>}
+
+        {page === "games" && (
+          <section className="grid">
+            <article className="card wide">
+              <h2>Синхронизировать игру вручную</h2>
+              <p className="muted">
+                Укажите название и папки сохранений (несколько путей — через «;»). Архив уйдёт в
+                <span className="mono"> {CLOUD_ROOT}/&lt;Игра&gt;.tar.gz</span>.
+              </p>
+              <div className="form">
+                <input
+                  className="input"
+                  placeholder="Название игры, например Darksiders2"
+                  value={gameName}
+                  onChange={(e) => setGameName(e.target.value)}
+                />
+                <input
+                  className="input"
+                  placeholder="C:\\Users\\...\\Documents\\My Games\\Game"
+                  value={gamePath}
+                  onChange={(e) => setGamePath(e.target.value)}
+                />
+                <button className="primary" onClick={() => void manualSync()} disabled={syncBusy || !gameName || !gamePath}>
+                  {syncBusy ? "Синхронизация…" : "Синхронизировать"}
+                </button>
+              </div>
+              {syncMessage && <p className={syncMessage.ok ? "ok" : "error"}>{syncMessage.text}</p>}
+            </article>
+
+            <article className="card wide">
+              <div className="card-head">
+                <h2>В облаке</h2>
+                <button className="ghost" onClick={() => void loadGames()}>Обновить</button>
+              </div>
+              {games.length === 0 ? (
+                <p className="muted">Пока пусто. Синхронизируйте первую игру.</p>
+              ) : (
+                <div className="list">
+                  {games.map((game) => (
+                    <div className="list-row" key={game.game}>
+                      <div>
+                        <div className="list-title">{game.game}</div>
+                        <div className="muted">{game.paths?.join(" · ") || "—"}</div>
+                      </div>
+                      <div className="list-meta">
+                        <span>{formatDate(game.last_sync)}</span>
+                        <span>{formatBytes(game.size)}</span>
+                        <span>{game.versions ?? 0} версий</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </article>
+          </section>
+        )}
+
+        {page === "settings" && (
+          <section className="grid">
+            <article className="card wide">
+              <h2>WebDAV</h2>
+              <p className="muted">
+                Для Облака Mail.ru: URL <span className="mono">https://webdav.cloud.mail.ru/</span>,
+                логин — полный адрес, пароль — пароль приложения.
+              </p>
+              <div className="form column">
+                <input
+                  className="input"
+                  placeholder="https://webdav.cloud.mail.ru/"
+                  value={storage.url}
+                  onChange={(e) => setStorage({ ...storage, url: e.target.value })}
+                />
+                <input
+                  className="input"
+                  placeholder="Логин (email)"
+                  value={storage.username}
+                  onChange={(e) => setStorage({ ...storage, username: e.target.value })}
+                />
+                <input
+                  className="input"
+                  type="password"
+                  placeholder="Пароль приложения"
+                  value={storage.password}
+                  onChange={(e) => setStorage({ ...storage, password: e.target.value })}
+                />
+                <div className="row-actions">
+                  <button className="primary" onClick={() => void saveStorage()} disabled={storageBusy}>
+                    Сохранить
+                  </button>
+                  <button className="ghost" onClick={() => void testStorage()} disabled={storageBusy}>
+                    Проверить подключение
+                  </button>
+                </div>
+              </div>
+              {storageMessage && <p className={storageMessage.ok ? "ok" : "error"}>{storageMessage.text}</p>}
+            </article>
+
+            <article className="card">
+              <h2>Ядро</h2>
               <dl className="meta">
                 <dt>Версия</dt>
-                <dd>{info.version || "—"}</dd>
+                <dd>{info?.version || "—"}</dd>
                 <dt>Платформа</dt>
-                <dd>{info.platform || "—"}</dd>
+                <dd>{info?.platform || "—"}</dd>
                 <dt>Python</dt>
-                <dd>{info.python || "—"}</dd>
+                <dd>{info?.python || "—"}</dd>
                 <dt>Конфиг</dt>
-                <dd className="mono">{info.config_dir || "%APPDATA%\\GameSync"}</dd>
+                <dd className="mono">{info?.config_dir || "%APPDATA%\\GameSync"}</dd>
               </dl>
-            )}
-          </article>
+            </article>
 
-          <article className="card">
-            <h2>Контракт облака</h2>
-            <p>Совместимость с Decky-плагином GameSync PortProton:</p>
-            <pre className="code">{`${CLOUD_ROOT}/<Игра>.tar.gz\n${latestArchivePath("Example Game")}`}</pre>
-            <p className="muted">
-              Версии: <span className="mono">GameSync/&lt;Игра&gt;/backup-YYYYMMDD-HHMMSS.tar.gz</span>
-            </p>
-          </article>
-
-          <article className="card">
-            <h2>Статус MVP</h2>
-            <ul className="checklist">
-              <li className="done">Каркас приложения и протокол манифеста</li>
-              <li className="done">Python-ядро как sidecar</li>
-              <li className="done">Контракт облака и документация</li>
-              <li>Поиск игр Steam и путей сохранений</li>
-              <li>WebDAV-синхронизация и история версий</li>
-              <li>Восстановление и защита от гонок</li>
-            </ul>
-          </article>
-
-          <article className="card">
-            <h2>Пути</h2>
-            <dl className="meta">
-              <dt>Конфиг</dt>
-              <dd className="mono">%APPDATA%\GameSync</dd>
-              <dt>Ядро (dev)</dt>
-              <dd className="mono">sidecar\main.py</dd>
-              <dt>Ядро (prod)</dt>
-              <dd className="mono">resources\sidecar\gamesync-core.exe</dd>
-            </dl>
-          </article>
-        </section>
+            <article className="card">
+              <h2>Статус M1</h2>
+              <ul className="checklist">
+                <li className="done">WebDAV и тест подключения</li>
+                <li className="done">Архив + манифест v2</li>
+                <li className="done">Загрузка последней и версионной копии</li>
+                <li className="done">Локальная история бэкапов</li>
+                <li>Поиск игр Steam и путей</li>
+                <li>Восстановление из UI</li>
+              </ul>
+            </article>
+          </section>
+        )}
       </main>
     </div>
   );
